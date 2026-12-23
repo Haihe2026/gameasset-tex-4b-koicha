@@ -1,0 +1,244 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Koicha · Teruns</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e151d;color:#fff6df;font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;padding:18px 12px}
+main{width:min(100%,min(720px,78svh));min-width:0}header,.bar,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font:normal clamp(26px,5vw,39px) Georgia;margin:0 0 12px}small{font-weight:600;font-size:11px;letter-spacing:.17em;color:#ffd393}
+canvas{width:100%;display:block;border-radius:10px;background:#172132;box-shadow:0 14px 50px #0004;touch-action:manipulation}
+button{font:600 14px system-ui;min-height:44px;color:inherit;background:#23313f;padding:0 13px;border-radius:8px;border:1px solid #ffffff21;cursor:pointer}button:hover,button:focus-visible{border-color:#ffda85}
+#play,button[aria-pressed=true]{background:#ffda94;color:#1d2430}input{accent-color:#ffda94;min-height:40px;min-width:58px;flex:1;cursor:pointer}
+.bar{margin:10px 0}.bar>*{flex-grow:1}.bar input{flex-grow:10}output{font:13px monospace;flex-grow:0}footer,p{font-size:13px;color:#b9c8d6;line-height:1.45}a{color:#ffda94}
+</style>
+<main><header><h1>Koicha</h1><small>TERUNS &nbsp; / &nbsp; 06 &nbsp; / &nbsp; BLUE KILN</small></header>
+<canvas width="960" height="960" aria-label="Blue porcelain teapot glazed with two koi, rotating in sunlight." id="art"></canvas>
+<div class="bar"><button id="play">Pause</button><input type="range" min="0" max="239" value="0" aria-label="Frame" id="seek"><output id="clock"></output><button id="sound" aria-pressed="false">Sound</button></div>
+<div class="bar"><button id="dusk">Studio</button><button id="midnight">Reverse</button><button id="png">Save PNG</button></div>
+<div class="bar"><button id="ref1">Cutout</button><button id="ref2">OBJ mesh</button><button id="ref3">Glaze map</button></div>
+<p>Tap to pause and scrub to inspect the glaze. Save a transparent view, the geometry or the texture.</p><footer>Original Canvas study · Offline<a href="https://teruns.com/before-after-studio?utm_source=github&utm_medium=koicha&utm_campaign=before-after-studio&utm_content=before-after-studio" target="_blank" rel="noopener noreferrer">Pair two stills ↗</a></footer></main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),canvas=$('art'),W=canvas.width,H=canvas.height,last=239
+let c=canvas.getContext('2d'),seed=21
+const {sin,cos,PI,abs,min,max,pow,exp,sqrt,round}=Math,T=PI*2
+function rand(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+function clamp(x){return min(1,max(0,x))}
+function ease(x){x=clamp(x);return x*x*(3-2*x)}
+function stops(g,arr){arr.forEach((col,i)=>g.addColorStop(i/(arr.length-1),col));return g}
+function grad(y0,y1,...cols){return stops(c.createLinearGradient(0,y0,0,y1),cols)}
+function rad(x,y,r,...cols){return stops(c.createRadialGradient(x,y,0,x,y,r),cols)}
+function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function oval(x,y,w,h,f,angle=0){c.beginPath();c.ellipse(x,y,w,h,angle,0,T);c.fillStyle=f;c.fill()}
+function dot(x,y,r,f){oval(x,y,r,r,f)}
+function glow(x,y,r,col){box(x-r,y-r,2*r,2*r,rad(x,y,r,col,col.slice(0,7)+'00'))}
+function shape(d,f,l,w=1){const p=new Path2D(d);if(f){c.fillStyle=f;c.fill(p)}if(l){c.lineWidth=w;c.strokeStyle=l;c.stroke(p)}}
+function line(x,y,X,Y,col,w=1){c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.lineWidth=w;c.strokeStyle=col;c.stroke()}
+function at(x,y,r=0,s=1,sy=s){c.save();c.translate(x,y);c.rotate(r);c.scale(s,sy)}
+function pop(){c.restore()}
+function star(x,y,r,col){at(x,y,0,r);shape('M0 -1Q.08 -.08 .78 0Q.08 .08 0 1Q-.08 .08 -.78 0Q-.08 -.08 0 -1',col);pop()}
+function buffer(draw){const a=document.createElement('canvas');a.width=W;a.height=H;let ctx=c;c=a.getContext('2d');c.lineCap=c.lineJoin='round';draw();c=ctx;return a}
+const grain=buffer(()=>{let p=c.createImageData(W,H);for(let i=0;i<p.data.length;i+=4){p.data[i]=p.data[i+1]=p.data[i+2]=rand()<.5?15:255;p.data[i+3]=rand()*19}c.putImageData(p,0,0)})
+function finish(){c.drawImage(grain,0,0);box(0,0,W,H,rad(W/2,H*.46,Math.hypot(W,H)*.55,'#00142b00','#00142b00','#080c2966'))}
+c.lineCap=c.lineJoin='round'
+let frame=0,running=false,audio=null,voice=null,base=0
+function save(blob,name){let a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+
+// A cylindrical atlas for the bowl, separate strips for the handle and spout.
+const ink='#083669',blue='#1265a4',gold='#e7a541',cream='#f5f6e7'
+const glaze=buffer(()=>{
+ box(0,0,W,H,grad(0,960,'#4087a7','#daeae8','#f9f6df','#b9dfdd','#084071'))
+ at(0,136,0,1,.86)
+ for(let [y,h] of [[0,72],[78,70],[154,100],[651,65],[748,52],[857,103]]){
+ box(0,y,960,h,grad(y,y+h,ink,blue,ink))
+ for(let j=0;j<960;j+=32)for(let k=12;k<h-4;k+=15){
+ at(j+(k%2)*16,y+k)
+ for(let r of [15,11,7,3])shape('M-15 3Q0 -20 15 3',null,r===15?'#f2c560':'#b9deda',1.2),c.scale(.8,.8)
+ pop()}
+ for(let j of [0,h-5])box(0,y+j,960,5,gold)
+ }
+ seed=514
+ for(let i=0;i<127;i++){
+ let x=rand()*960,y=268+rand()*368
+ oval(x,y,rand()*14+2,rand()*4+1,'#22799a64',rand()-.5)
+ }
+ for(let j=0;j<2;j++){
+ at(240+j*480,448,j?-.4:.44,.88,1.23)
+ let f=j?'#c43a25':ink,g=j?'#ed6b2c':blue
+ for(let s of [-1,1]){
+ at(0,0,0,1,s)
+ shape('M-76 5Q-161 -93 -204 -55Q-175 -47 -168 -16Q-145 8 -76 5M49 -21Q19 -102 -41 -84Q-30 -39 39 -16',g,f,3)
+ for(let n=1;n<9;n++)shape('M-86 3 Q-146 '+(-5-n*10)+' -179 '+(-27-n*3)+' M44 -24 L'+(-32+n*6)+' '+(-78+n*3),null,cream,1)
+ pop()}
+ shape('M-144 2C-39 23 2 -78 124 -29Q193 -5 124 29C-9 76 1 -9 -144 2',f)
+ for(let k=-6;k<=4;k++)for(let h=-3;h<=3;h++){
+ let x=k*16,y=h*13+(k%2)*6;if(abs(y)>33+k*2||abs(y)>.32*(x+126))continue
+ at(x,y);shape('M6 -6Q-12 0 6 6',g,'#ffe7a8',1.5);pop()}
+ shape('M92 -32Q52 0 92 32M150 -6 Q174 -29 183 -9M150 6Q178 31 184 13',null,gold,4)
+ for(let s of [-1,1]){dot(118,s*19,10,gold);dot(119,s*19,6,ink);dot(122,s*19,2,cream)}
+ pop()
+ for(let k=0;k<7;k++){
+ at(480*j+50+k*63, k%2?590:298,k,.7)
+ for(let h=0;h<5;h++){oval(0,16,10,18,blue);c.rotate(T/5)}dot(0,0,8,gold);pop()}
+ }
+ pop()
+ for(let y of [0,67]){
+ box(0,y,W,67,grad(y,y+67,ink,blue,ink))
+ for(let j of [2,6,57,62])box(0,y+j,W,2,gold)
+ for(let j=0;j<960;j+=40){at(j,y+32);shape('M-20 0L0 -18L20 0L0 18Z',blue,cream,2);dot(0,0,6,gold);pop()}
+ }
+ for(let i=0;i<24000;i++)dot(rand()*960,rand()*960,rand()*1.4,rand()<.5?'#10478829':'#fffdec35')
+})
+// Coordinates are Y-up. A ring is duplicated at its seam for OBJ texture coordinates.
+const vert=[],faces=[]
+function surface(rings,N,fn){
+ let start=vert.length
+ for(let j=0;j<rings.length;j++)for(let i=0;i<=N;i++){
+ let p=fn(rings[j],i/N,j),a=vert.length;vert.push(p)
+ if(i&&j)faces.push([a-N-2,a-N-1,a],[a-N-2,a,a-1])
+ }
+}
+let bowl=[[.1,-169,952],[111,-169,940],[117,-164,917],[117,-149,889],[107,-146,864],[134,-139,822],[162,-126,787],[192,-104,750],[216,-73,707],[232,-37,639],[237,4,563],[231,46,474],[215,87,376],[189,119,295],[155,140,247],[135,144,222],[140,150,214],[139,157,202],[119,158,183],[114,161,177],[131,164,168],[132,171,151],[114,183,150],[77,193,88],[33,197,74],[23,203,66],[34,219,48],[31,233,34],[20,241,16],[.1,245,3]]
+surface(bowl,112,([r,y,v],u)=>[r*sin(T*u-PI/2),y,r*cos(T*u-PI/2),u*959,136+v*.86])
+function pipe(rings,b){
+ surface(rings,48,([x,y,r],u,j)=>{
+ let [X,Y]=rings[min(j+1,b)], [L,K]=rings[max(0,min(j,b)-1)]
+ let a=Math.atan2(Y-K,X-L)
+ return [x-r*sin(a)*cos(T*u),y+r*cos(a)*cos(T*u),r*sin(T*u),u*959,b===48?2+j*63/48:69+j*63/14]
+ })
+}
+let grip=[]
+for(let j=0;j<=48;j++){let a=-2.55+j*5.03/48;grip.push([-258-120*cos(a),20+121*sin(a),23+8*pow(abs(sin(a)),4)])}
+pipe(grip,48)
+pipe([[162,-36,82],[218,-27,74],[251,-10,58],[286,29,47],[311,80,35],[334,115,29],[363,140,32],[392,151,40],[398,154,42],[402,156,40],[405,157,33],[400,155,30],[392,151,30],[382,147,26],[370,142,.1]],10)
+const normals=vert.map(()=>[0,0,0])
+for(let tri of faces){
+ let [a,b,d]=tri.map(i=>vert[i]),u=b.map((v,k)=>v-a[k]),v=d.map((v,k)=>v-a[k])
+ for(let k=0;k<3;k++){
+ let l=(k+1)%3,m=(k+2)%3
+ for(let i of tri)normals[i][k]+=u[l]*v[m]-u[m]*v[l]
+ }
+}
+normals.forEach((p,i)=>{let l=Math.hypot(...p)||1;normals[i]=p.map(v=>v/l)})
+const color=glaze.getContext('2d').getImageData(0,0,W,H).data
+const pot=buffer(()=>{}),pc=pot.getContext('2d'),pix=pc.createImageData(W,H),depth=new Float32Array(W*H)
+// Orthographic turntable with a depth buffer, window reflection and warm rim.
+function turn(a){
+ depth.fill(-1e5);pix.data.fill(0)
+ let m=cos(a),n=sin(a)
+ function rotate([x,y,z]){let d=z*m-x*n;return [x*m+z*n,y*.978-d*.209,d*.978+y*.209]}
+ let points=vert.map((v,i)=>{
+ let [x,y,z]=rotate(v),[l,h,k]=rotate(normals[i])
+ let light=.54+.51*max(0,.71*l+.55*h+.44*k)+.11*k
+ let gl=pow(max(0,.424*l+.328*h+.844*k),45)*78+pow(max(0,-.60*l+.18*h+.78*k),60)*76+pow(1-abs(k),3)*66
+ if(i>vert.length-156)light*=.14
+ return [480+x*1.05,539-y*1.05,z,v[3],v[4],light,gl]
+ })
+ for(let [I,J,K] of faces){
+ let A=points[I],B=points[J],D=points[K],x=A[0],y=A[1],u=B[0]-x,v=B[1]-y,p=D[0]-x,q=D[1]-y,det=u*q-p*v
+ if(abs(det)<.0001)continue
+ let x0=max(0,Math.ceil(min(x,B[0],D[0]))),x1=min(959,max(x,B[0],D[0])),y1=min(959,max(y,B[1],D[1]))
+ for(let j=max(0,Math.ceil(min(y,B[1],D[1])));j<=y1;j++)for(let i=x0;i<=x1;i++){
+ let b=((i-x)*q-(j-y)*p)/det,d=(u*(j-y)-v*(i-x))/det,g=1-b-d
+ if(b<0||d<0||g<0)continue
+ let z=A[2]*g+B[2]*b+D[2]*d,k=j*W+i;if(z<depth[k])continue
+ depth[k]=z
+ let uv=(round(g*A[3]+b*B[3]+d*D[3])+W*round(g*A[4]+b*B[4]+d*D[4]))*4
+ let h=g*A[5]+b*B[5]+d*D[5],s=g*A[6]+b*B[6]+d*D[6]
+ for(let f=0;f<3;f++)pix.data[k*4+f]=color[uv+f]*h+s+[5,9,19][f]
+ pix.data[4*k+3]=255
+ }
+ }
+ pc.putImageData(pix,0,0)
+}
+const room=buffer(()=>{
+ seed=123
+ box(0,0,W,H,grad(0,640,'#5488a0','#ffd9ab','#ffbb79'))
+ dot(713,260,151,'#fff8ca');glow(710,260,320,'#fff1b997')
+ for(let k=0;k<4;k++){
+ let d='M0 620'
+ for(let x=0;x<=970;x+=5)d+='L'+x+' '+(358+56*k+85*sin(x*.006+3*k)+23*sin(x*.018+k)+rand()*11)
+ shape(d+'L970 645H0Z',['#c6a588','#89979a','#316279','#0f4355'][k])
+ }
+ box(0,608,W,H,grad(608,960,'#ffbe70','#a35436','#532733'))
+ for(let y of [632,687,776,922]){line(0,y,W,y,'#331627',4);line(0,y+4,W,y+4,'#ffbd67',2)}
+ for(let i=0;i<2250;i++){let y=608+rand()*360;oval(rand()*960,y,rand()*99,.3+rand(),rand()<.5?'#54213539':'#ffca8638')}
+ shape('M0 352 Q120 78 403 88 Q534 88 660 0 Q493 73 371 61 Q170 44 0 253Z','#321c30')
+ for(let i=0;i<104;i++){
+ let x=rand()*640,y=60+pow(max(0,365-x)/365,2)*177-rand()*175
+ at(x,y,rand()*T,.34+rand()*.85)
+ for(let j=0;j<5;j++){oval(0,15,14,19,grad(0,30,'#df6672','#ffe6d7'));c.rotate(T/5)}
+ dot(0,0,6,'#ffe593');pop()
+ }
+ for(let i=0;i<89;i++){let x=990-rand()*213;at(x,rand()*264-110,rand()*1.15);shape('M0 0Q-5 80 12 175Q32 75 0 0',['#0e303d','#214343','#385a4d'][i%3]);pop()}
+ for(let i=0;i<55;i++)dot(rand()*960,rand()*535,rand()*24,'#ffffcf32')
+})
+function paint(t){
+ let a=-.14+(PI+.28)*ease(t/9.18)
+ c.drawImage(room,0,0)
+ oval(407,719,319,47,rad(421,719,330,'#25162df4','#31162c00'))
+ for(let i=0;i<30;i++)oval(451,714,116+i*3,26+i*.9,'#240f2019')
+ turn(a)
+ function steam(){
+ let x=480+425*cos(a),y=382-89*sin(a)
+ for(let i=0;i<140;i++){let u=(i/140+t*.46)%1;c.globalAlpha=(1-u)*.039;glow(x+u*(34*sin(9*u-3*t)-42),y-u*224,19+48*u,'#ffffefee')}
+ c.globalAlpha=1
+ }
+ if(sin(a)>0)steam()
+ c.drawImage(pot,0,0)
+ if(sin(a)<=0)steam()
+ glow(787,312,299,'#ffcc7833')
+ for(let i=0;i<36;i++){
+ let u=(i*.618+t*.108)%1
+ at((i*239+117*u+76*sin(6*u+i))%1040-30,1100*u-91,5*u+i,.33+(i%6)*.13)
+ oval(0,0,16,5+4*cos(9*u),i%2?'#fa98a2':'#ffe0c9');pop()
+ }
+ finish()
+}
+$('ref1').onclick=()=>pot.toBlob(b=>save(b,'koicha-view.png'))
+$('ref2').onclick=()=>{
+ let rows=['# Koicha | pair with koicha.png as the diffuse texture','o Koicha']
+ for(let [x,y,z] of vert)rows.push('v '+[x,y,z].join(' '))
+ for(let [,,,u,v] of vert)rows.push('vt '+u/959+' '+(1-v/959))
+ for(let n of normals)rows.push('vn '+n.join(' '))
+ for(let tri of faces)rows.push('f '+tri.map(i=>[i+1,i+1,i+1].join('/')).join(' '))
+ save(new Blob([rows.join('\n')],{type:'text/plain'}),'koicha.obj')
+}
+$('ref3').onclick=()=>glaze.toBlob(b=>save(b,'koicha.png'))
+
+$('dusk').onclick=()=>seek(0);$('midnight').onclick=()=>seek(210)
+function score(note){
+ let n=0,step=[.62,.392,.52][n]
+ let tune=[[74,76,81,78,76,71,69,74,78,81,86,83,78,76,74,69],[72,76,79,81,79,76,72,69,74,76,77,81,84,81,79,76],[83,90,87,86,83,81,76,78,83,86,87,90,95,90,87,83]][n]
+ for(let j=0;j*step<9.58;j++){
+  let k=tune[j%tune.length],x=j*step
+  note(x,k-24,.068,step*2.4,.42)
+  note(x+.095,k,.081,step*2.6,.26+.46*(j%6)/6,true)
+  if(j%4===2)note(x+step*.65,k+7,.057,step*1.6,.7,true)
+ }
+}
+function draw(n){frame=n;paint(n/24);$('seek').value=n;$('clock').textContent=(n/24).toFixed(2)+'s'}
+function stopSound(){if(voice){voice.stop();voice=null}}
+function sync(){stopSound();if(!audio||!running||$('sound').getAttribute('aria-pressed')!='true')return
+ const b=audio.createBuffer(2,Math.ceil((last+1)/24*32000),32000)
+ const l=b.getChannelData(0),r=b.getChannelData(1)
+ function note(t,f,v,d,x=.5,metal=false){
+  x=clamp(x);f=440*2**((f-69)/12)
+  let start=round(t*32000)
+  for(let i=start;i<min(l.length,start+d*32000);i++){
+   let u=(i-start)/32000,a=T*f*u
+   let y=v*min(1,160*u)*exp(-4*u/d)*min(1,(l.length-i)/3300)*(sin(a)+.24*sin((metal?2.71:2.002)*a)*exp(-4*u)+.105*sin(4.03*a))
+   l[i]+=y*sqrt(1-x);r[i]+=y*sqrt(x)
+  }
+ }
+ score(note)
+ voice=audio.createBufferSource();voice.buffer=b;voice.connect(audio.destination);voice.start(0,frame/24)
+}
+function play(on){running=on;if(on&&frame===last)draw(0);sync();base=performance.now()-frame*1000/24;$('play').textContent=on?'Pause':frame===last?'Replay':'Play'}
+function seek(n){play(false);draw(n);$('play').textContent=n===last?'Replay':'Play'}
+function tick(now){if(running){let n=Math.floor((now-base)*.024);if(n>last){draw(last);play(false)}else if(n>=0&&n!==frame)draw(n)}requestAnimationFrame(tick)}
+$('sound').onclick=async()=>{if(!audio)audio=new AudioContext();await audio.resume();let el=$('sound');el.setAttribute('aria-pressed',el.getAttribute('aria-pressed')!=='true');sync()}
+$('play').onclick=canvas.onclick=()=>play(!running)
+$('png').onclick=()=>{let n=frame;canvas.toBlob(b=>save(b,'koicha-'+n+'.png'))}
+$('seek').oninput=e=>seek(+e.target.value)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)play(false)})
+draw(0);play(!matchMedia('(prefers-reduced-motion: reduce)').matches);requestAnimationFrame(tick)
+</script></html>
